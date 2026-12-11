@@ -21,7 +21,7 @@ Online commerce and cross-border B2B trade face two simultaneous trust failures:
 2. **Data Over-Disclosure:** Proving age, KYC/KYB compliance, or B2B trade-credit solvency forces buyers to expose raw identity documents and bank balances to merchant databases.
 
 **FARGO Cardano** is a modular e-commerce escrow and privacy infrastructure:
-- **Delivery-Confirmed Stablecoin Escrow (`on-chain/` + `off-chain/`):** Buyers shop in a live storefront, connect **Lace Wallet (CIP-30)**, and lock RealFi **USDrf** (represented on Preprod by the `tUSDrf` testnet demo token) inside an **Aiken Plutus V3** escrow contract. Funds release to the seller upon buyer delivery confirmation (`ReleaseByBuyer`) or refund automatically to the buyer once `deadline_posix` expires (`RefundAfterDeadline`), protected against double-satisfaction attacks.
+- **Delivery-Confirmed Stablecoin Escrow (`on-chain/` + `off-chain/`):** Buyers shop in a live storefront, connect **Lace Wallet (CIP-30)**, and lock RealFi **USDrf** (represented on Preprod by the `tUSDrf` testnet demo token) inside an **Aiken Plutus V3** escrow contract. The buyer signs to release payment to the seller (`ReleaseByBuyer`) or request a refund after `deadline_posix` (`RefundAfterDeadline`), protected against double-satisfaction attacks.
 - **`ContractsLibrary` Settings Circuit Breaker:** `managed_escrow` reads a **`contracts-library` Settings UTxO** (`input-output-hk/contracts-library-aiken` + `@contracts-library/meshjs`) as a reference input. Protocol administrators can pause seller settlements (`pause_protocol = True`) during an incident without trapping expired buyer refunds.
 - **Optional Midnight ZK Privacy Shield (`packages/contract/`):** Buyers can optionally attach a 32-byte zero-knowledge compliance & solvency `zk_commitment` into `EscrowDatum` without leaking PII—and without ever blocking the base Cardano payment flow.
 
@@ -37,6 +37,25 @@ All validators in [`on-chain/validators/`](./on-chain/validators) are compiled w
 | **`escrow.managed_escrow.spend`** | `ContractsLibrary` Settings-Gated Escrow Validator *(parameterised by `(settings_policy, settings_token_name)`)* | **Unapplied Blueprint Hash:** `dffc0e94bf347f0116dcbd6517ba14a9de398a9dafbbec80da0da2e1`<br>*(Derived per Settings NFT deployment via `FargoEscrowContract.getScripts()`)* |
 | **`tusdrf.tusdrf_faucet.mint`** | `tUSDrf` Testnet Demo Token Minting Policy (`<= 10,000 tUSDrf/tx`) | **Policy ID:** `0b7b24474e1166bc52dd6ed4b267cbfb53d84216ad5f94010a8091a6`<br>**Asset Name Hex:** `745553447266` (`"tUSDrf"`)<br>**Full Asset Unit:** `0b7b24474e1166bc52dd6ed4b267cbfb53d84216ad5f94010a8091a6745553447266` |
 | **`ContractsLibrary` Settings** | Precompiled `settingsTypedScript` from `@contracts-library/meshjs@0.2.0` | **Token Name Hex:** `73657474696e6773` (`"settings"`) — deployed via `npx tsx src/cli.ts settings-init` in `off-chain/` |
+
+---
+
+### Preprod deployment evidence
+
+| Component | Address or policy |
+| :--- | :--- |
+| Managed escrow | `addr_test1wpys37gx3y0kzzlc0mjh6hwkgxseal7sq6evx39pye4uppcwlj63w` |
+| Settings script | `addr_test1wzuzuk7wslejwkr3wyr7qvg3zze8pav35q2fa45w4l8a5cgwyt5k0` |
+| Settings NFT policy | `b82e5bce87f32758717107e0311110b270f591a0149ed68eafcfda61` |
+
+| Flow | Cardanoscan |
+| :--- | :--- |
+| Lace storefront | [Mint 500 tUSDrf](https://preprod.cardanoscan.io/transaction/5d76d7db34500fcadad71bdb87ba6c6c7f210eca1d65d1b34860aac09145f50a) · [Lock](https://preprod.cardanoscan.io/transaction/d8b3edc18a835f27b35abce1bc98213670a77c53e4e11d2536e0c1d655b34f34) · [Release](https://preprod.cardanoscan.io/transaction/711f2be00043c0c6acd481f7b1f778effa71bde6cd14e75151ed5d895533130f) |
+| Lace timeout | [Lock](https://preprod.cardanoscan.io/transaction/6fa6acc2234e3968a8553b4e86bacd694d395b27ec3ad08389be015b0749a093) · [Refund](https://preprod.cardanoscan.io/transaction/61480922ff753d93c060c290fff4ecf373c1c3f59584f989704b21086f1e024b) |
+| Settings deployment | [Settings NFT mint](https://preprod.cardanoscan.io/transaction/e60da2ac06d9501238d04a7cba41cded8e7ccff9a222138022df9330a2a1077b) · [Deployment parameters](./off-chain/settings.json) |
+| Managed escrow | [Lock 2.5 tADA](https://preprod.cardanoscan.io/transaction/a8f81908bda8953d447cb8e36f86613cd7cb3a78d61e9e7dc6aea38cbd662d82) · [Apply pause](https://preprod.cardanoscan.io/transaction/76139e1290118c466799831a08340d43bf014bd791e3cfcd83f330e2c236a6e4) · [Apply unpause](https://preprod.cardanoscan.io/transaction/c0bb4ede49535b87a527789366676f76e92ccd70fed31e10e9985cc83f958da7) · [Release the same lock](https://preprod.cardanoscan.io/transaction/5c6559e1d3f9fd6fe5fe26eac0d873ddd1087505ee20f2937aed0557fe413b80) |
+
+The storefront uses the standalone validator. The Settings-gated validator is exercised through the MeshJS CLI. While paused, the managed release failed Plutus evaluation before submission. Its escrow output remained unspent until release after unpause. Both release demonstrations used one test wallet as buyer and seller. The Lace run used public Koios via a local compatibility proxy to request inline datum CBOR.
 
 ---
 
@@ -76,12 +95,12 @@ Optional terminal for persistent REST order & HMAC-SHA256 webhook gateway (`http
 npm run start:gateway
 ```
 
-### B. Build & Run All 82 Automated Tests
+### B. Build & Run Automated Tests
 
 ```bash
 # 1. Cardano DevX `just` pipeline (on-chain Aiken + off-chain MeshJS/ContractsLibrary + Yaci devnet)
 just build
-just test
+CARDANO_INIT_REQUIRE_DEVNET=1 just test
 
 # 2. Full monorepo TypeScript & Plutus V3 UPLC test suites (61 Vitest + 21 Aiken = 82 tests)
 npm run build
